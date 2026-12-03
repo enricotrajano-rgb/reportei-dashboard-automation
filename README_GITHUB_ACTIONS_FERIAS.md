@@ -1,12 +1,12 @@
 # Atualização do Dashboard Reportei pelo GitHub Actions
 
-Agendamento local e remoto revisado em 09/09/2026.
+Agendamento diário migrado para o Apps Script em 24/11/2026.
 
 ## Atenção antes de executar
 
 O workflow desta pasta chama diretamente `Exportação_Oficial.py`; `export_reportei_dashboard.py` permanece apenas como compatibilidade no GitHub.
 
-Também há uma mudança importante em relação a versões anteriores deste documento: `RUN_TOP_POSTS` está atualmente como `false`, então Top Posts não roda no cron nem no disparo manual enquanto esse valor permanecer assim.
+`RUN_TOP_POSTS` está como `true`. Top Posts roda depois da Base na mesma execução, tanto no disparo diário quanto no manual.
 
 ## Workflow
 
@@ -22,15 +22,7 @@ Nome:
 Atualizar Dashboard Reportei
 ```
 
-Agendamento:
-
-```text
-30 3 * * *
-```
-
-Esse horário corresponde a 00:30 em São Paulo (03:30 UTC), seis horas antes do cron anterior. O workflow mantém um único disparo diário. O minuto 30 evita o início da hora, que o GitHub documenta como um período de carga elevada; isso não elimina nem limita os atrasos.
-
-Em 05–08/09, as execuções já usavam o cron correto `30 9 * * *`, mas o GitHub só as criou entre 09:58 e 12:10 locais. Os processamentos terminaram poucos minutos depois. A antecipação é uma mitigação desse atraso anterior ao Python, ainda sujeita a validação real. Veja [evidências e critérios de validação](docs/SCHEDULING_2026-09-09.md).
+O Apps Script da planilha chama o workflow uma vez por dia entre 05:00 e 06:00 em São Paulo. O mesmo evento `workflow_dispatch` atende à execução manual.
 
 ## Secrets obrigatórios
 
@@ -54,7 +46,7 @@ GOOGLE_SPREADSHEET_ID
 - Aba principal `Base`.
 - Redes: Facebook, Instagram, LinkedIn, TikTok e YouTube.
 - Projeto excluído: `Agro Agenda`.
-- Aba de Top Posts configurada como `Top Posts`, porém a etapa está desativada.
+- Ranking de até cinco posts de Facebook e Instagram por produto e rede na aba `Top Posts`.
 
 ## Execução manual
 
@@ -63,7 +55,7 @@ O `workflow_dispatch` aceita:
 - `period`: `current_month_until_yesterday`, `previous_month`, `last_7_days` ou `last_30_days`;
 - `start` e `end`: intervalo fixo em `DD/MM/YYYY` ou `YYYY-MM-DD`.
 
-Ao usar intervalo fixo, preencha as duas datas. Se qualquer uma estiver preenchida, o workflow passa ambas ao script; deixar a outra vazia deve causar erro de validação.
+Ao usar intervalo fixo, preencha as duas datas. O workflow valida o intervalo antes das atualizações e passa as mesmas datas às duas etapas. No padrão, usa do dia 1 do mês até ontem em São Paulo. No dia 1, usa o mês anterior completo.
 
 ## Comportamento por rede
 
@@ -76,18 +68,7 @@ Por isso, um workflow verde pode representar atualização parcial. Revise os av
 
 ## Top Posts
 
-A etapa existe, mas só roda quando:
-
-```text
-RUN_TOP_POSTS=true
-```
-
-Antes de reativá-la, confirme:
-
-1. que `Top_Posts.py` no repositório remoto é a versão esperada;
-2. que o Looker usa o schema atual de dez colunas;
-3. que a substituição do período foi testada em uma planilha não produtiva;
-4. que a falha de uma etapa de Top Posts deve ou não tornar a run inteira vermelha.
+A etapa usa o mesmo intervalo da Base e substitui as linhas de Top Posts desse período. Ela roda se pelo menos uma rede da Base terminar com sucesso. Uma falha da etapa de Top Posts deixa a execução com erro.
 
 ## Artifacts
 
@@ -107,7 +88,7 @@ O segundo CSV local possui linhas com uma coluna `erro` adicional que não apare
 3. Executar verificação offline e um teste CSV de um dia/rede/produto.
 4. Testar escrita em uma planilha não produtiva.
 5. Confirmar a expansão de `A:C` da Base para o período atual.
-6. Retomar o cron e verificar todas as redes no primeiro run.
+6. Verificar o acionador do Apps Script e o resultado da Base e de Top Posts na primeira execução.
 
 Para o runbook completo, consulte `docs/OPERATIONS.md`.
 
