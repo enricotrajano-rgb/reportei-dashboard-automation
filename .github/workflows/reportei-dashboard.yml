@@ -38,11 +38,12 @@ jobs:
       GOOGLE_WORKSHEET_NAME: Base
       REPORTEI_TOP_POSTS_WORKSHEET_NAME: Top Posts
       REPORTEI_DASHBOARD_MODE: update_values
+      REPORTEI_DASHBOARD_SCRIPT: Exportação_Oficial.py
       REPORTEI_DASHBOARD_NETWORKS: facebook,instagram_business,linkedin,tiktok,youtube
       REPORTEI_DASHBOARD_EXCLUDE_PROJECTS: Agro Agenda
       REPORTEI_TOP_POSTS_NETWORKS: facebook,instagram_business
       REPORTEI_TOP_POSTS_EXCLUDE_PROJECTS: Agro Agenda
-      RUN_TOP_POSTS: "false"
+      RUN_TOP_POSTS: "true"
       PYTHONIOENCODING: utf-8
       TZ: America/Sao_Paulo
 
@@ -74,7 +75,35 @@ jobs:
           test -n "$GOOGLE_SERVICE_ACCOUNT_JSON" || (echo "GOOGLE_SERVICE_ACCOUNT_JSON ausente" && exit 1)
           test -n "$GOOGLE_SPREADSHEET_ID" || (echo "GOOGLE_SPREADSHEET_ID ausente" && exit 1)
 
+      - name: Definir periodo da atualizacao
+        id: report_period
+        env:
+          INPUT_PERIOD: ${{ inputs.period || 'current_month_until_yesterday' }}
+          INPUT_START: ${{ inputs.start }}
+          INPUT_END: ${{ inputs.end }}
+        shell: python
+        run: |
+          import os
+          import runpy
+          import sys
+
+          sys.path.insert(0, os.getcwd())
+          exporter = runpy.run_path(os.environ["REPORTEI_DASHBOARD_SCRIPT"])
+          start = os.environ["INPUT_START"]
+          end = os.environ["INPUT_END"]
+          period = "" if start or end else os.environ["INPUT_PERIOD"]
+          start, end = exporter["resolve_period_dates"](period, start, end)
+          if start > end:
+              raise SystemExit("A data inicial nao pode ser maior que a data final.")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"start={start}\nend={end}", file=output)
+          print(f"Periodo da atualizacao: {start} a {end}")
+
       - name: Atualizar dashboard
+        env:
+          REPORT_START: ${{ steps.report_period.outputs.start }}
+          REPORT_END: ${{ steps.report_period.outputs.end }}
         shell: bash
         run: |
           failed_networks=()
@@ -83,17 +112,11 @@ jobs:
 
           for network in $network_list; do
             echo "::group::Atualizar rede: $network"
-            if [ -n "${{ inputs.start }}" ] || [ -n "${{ inputs.end }}" ]; then
-              python "Exportação_Oficial.py" \
-                --start "${{ inputs.start }}" \
-                --end "${{ inputs.end }}" \
-                --networks "$network"
-            else
-              python "Exportação_Oficial.py" \
-                --period "${{ inputs.period || 'current_month_until_yesterday' }}" \
-                --networks "$network"
-            fi
-            status=$?
+            status=0
+            python "$REPORTEI_DASHBOARD_SCRIPT" \
+              --start "$REPORT_START" \
+              --end "$REPORT_END" \
+              --networks "$network" || status=$?
             echo "::endgroup::"
 
             if [ "$status" -eq 0 ]; then
@@ -115,16 +138,14 @@ jobs:
 
       - name: Atualizar top posts
         if: env.RUN_TOP_POSTS == 'true'
+        env:
+          REPORT_START: ${{ steps.report_period.outputs.start }}
+          REPORT_END: ${{ steps.report_period.outputs.end }}
         shell: bash
         run: |
-          if [ -n "${{ inputs.start }}" ] || [ -n "${{ inputs.end }}" ]; then
-            python Top_Posts.py \
-              --start "${{ inputs.start }}" \
-              --end "${{ inputs.end }}"
-          else
-            python Top_Posts.py \
-              --period "${{ inputs.period || 'current_month_until_yesterday' }}"
-          fi
+          python Top_Posts.py \
+            --start "$REPORT_START" \
+            --end "$REPORT_END"
 
       - name: Publicar historicos da execucao
         if: always()
@@ -135,4 +156,3 @@ jobs:
             reportei_dashboard_run_history.csv
             reportei_dashboard_block_history.csv
           if-no-files-found: ignore
-
